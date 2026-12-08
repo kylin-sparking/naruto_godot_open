@@ -146,6 +146,44 @@ from protocol import (
     unpack_move_player_body,
     xor_crypt,
 )
+from game_rules import (
+    BLUE_ROSE_ITEM_ID,
+    EXP_BY_LEVEL,
+    FLOWER_GIFT_OPTIONS,
+    InventoryItem,
+    PetPosition,
+    PetState,
+    PetTemplateId,
+    RARE_REWARD_ANNOUNCEMENT_MAX_PPM,
+    ROSE_ITEM_ID,
+    SPECIAL_MOUSE_HITS_TO_KILL,
+    SkillState,
+    apply_independent_percentage_bonuses,
+    defence_skill_probability,
+    experience_required_for_level,
+    flower_experience,
+    gift_reward_probability_ppm,
+    increase_skill_mastery,
+    is_five_hit_mouse_template,
+    is_high_level_skill,
+    is_wealth_mouse_family,
+    level_attribute_baseline,
+    monster_damage_amount,
+    monster_hp_percent,
+    pet_attack_bonus,
+    pet_critical_bonus,
+    pet_defence_bonus,
+    pet_evolution_success_chance,
+    pet_hp_bonus,
+    pet_mp_bonus,
+    pet_passive_attribute_rate,
+    project_special_skill_mp_cost,
+    safe_int,
+    semantic_monster_drop_probability_ppm,
+    should_announce_reward_probability,
+    spirit_level_for_experience,
+    supports_standard_equipment_forge,
+)
 
 
 SERVER_HOST = os.environ.get("NARUTO_SERVER_HOST", "127.0.0.1")
@@ -270,11 +308,6 @@ LING_QI_COLORS: tuple[tuple[int, float, float, float, float, int, int, int, int]
 
 
 
-def project_special_skill_mp_cost(skill_id: int, level: int, max_mp: int) -> int:
-    balance = PROJECT_SPECIAL_SKILL_BALANCE[skill_id]
-    base_cost = max(1, round(max(0, max_mp) * balance["max_mp_percent"] / 100.0))
-    return max(1, base_cost * project_special_skill_cost_scale_bp(skill_id, level) // 10_000)
-
 
 
 
@@ -292,9 +325,6 @@ SHIKI_FUJIN_MARK_DURATION_MS = 30_000
 EDO_TENSEI_CONTROL_SECONDS = 30.0
 EDO_TENSEI_PROMPT_SECONDS = 8.0
 EDO_TENSEI_REQUEST_OPCODE = 7_778
-# A reward is announcement-worthy because its actual single-roll probability is
-# rare, not because its item price, aptitude, or category happens to look costly.
-RARE_REWARD_ANNOUNCEMENT_MAX_PPM = 50_000
 NYA211_SOURCE_ROOT = (
     PROJECT_ROOT.parent / "Nya-2.1.1-已解包GameData与美术-20260729" / "GameData"
 )
@@ -543,34 +573,8 @@ RING_ADJUST_ITEM_ID = 16_000_005
 RING_ADJUST_ITEM_COUNT = 1
 MIN_CULTIVATION_LEVEL = 70
 SINGLE_PLAYER_STARTING_MONEY = 30_000_000
-EXP_BY_LEVEL = (
-    0, 20, 84, 190, 355, 591, 914, 1196, 1602, 2163, 2595, 3114,
-    3736, 4483, 5379, 6454, 7744, 9292, 11150, 13380, 16056, 19267, 23120, 27744,
-    33292, 39950, 47940, 57528, 69033, 82839, 99406, 119287, 143144, 171772,
-    206126, 247351, 296821, 356185, 427422, 512906, 615487, 738584, 886300, 1063560,
-    1276272, 1531526, 1837831, 2205397, 2646476, 3175771, 4128502, 5367052,
-    6977167, 9070317, 11791412, 15328835, 19927485, 25905730, 33677449, 43780683,
-    56914887, 73989353, 96186158, 125042005, 161579278, 207539985, 264974623,
-    336273907, 424197829, 531900131, 662945974, 821320310, 1011424272, 1238056786,
-    1506378619, 1821856243, 2190183243, 2617177530, 3108653368, 3670268179,
-    4307345242, 5024674709, 5826296799, 6715272518, 7693448725, 8761225729,
-    9917336755, 11158649477, 12480000272, 13874071828, 15331324175, 16839988062,
-    18386127873, 19953778989, 21525161736, 23080970902, 24600736430, 26063247428,
-    27447028312, 28730852863, 29894279463, 31090050642, 32333652667, 33626998774,
-    34972078725, 36370961874, 37825800349, 39338832363, 40912385657, 42548881084,
-    44250836327, 46020869780, 47861704571, 49776172754, 51767219664, 53837908451,
-    55991424789, 58231081780, 60560325051, 62982738054, 65502047576,
-)
-
-ROSE_ITEM_ID = 16_000_143
-BLUE_ROSE_ITEM_ID = 16_000_149
 ## `MPromptWindow` 打探材料：乾坤密卷（`ImgUtil.getImg(Etc,"FindEnemy").itemid`）。
 FIND_ENEMY_ITEM_ID = 16_000_005
-FLOWER_GIFT_OPTIONS = {
-    1: {"item_id": ROSE_ITEM_ID, "exp_rate": 0.3, "cost": 1_000, "friendly": 1},
-    20: {"item_id": ROSE_ITEM_ID, "exp_rate": 9.0, "cost": 20, "friendly": 20},
-    99: {"item_id": BLUE_ROSE_ITEM_ID, "exp_rate": 0.0, "cost": 1, "friendly": 500},
-}
 BOND_SKILL_LEVELS = ((3_303, 30), (3_304, 40), (3_305, 50), (3_306, 60))
 COMMON_PROBABILITY_SKILL_IDS = frozenset(
     {
@@ -617,15 +621,6 @@ class NpcTemplateId(IntEnum):
 
 
 
-
-class PetTemplateId(IntEnum):
-    """Pet templates used by the local starter and original soul-fusion tab."""
-
-    STARTER_DOG = 101
-    THREE_TAILS = 401
-    FOUR_TAILS = 402
-    EIGHT_TAILS = 403
-    NINE_TAILS = 404
 
 
 class PetSoulFusionSelection(IntEnum):
@@ -1190,13 +1185,6 @@ class ItemCodecType(IntEnum):
 
 
 
-class PetPosition(IntEnum):
-    """Original CocoPet inventory positions that determine its visible status."""
-
-    ATTACHED = 0
-    BAG = 1
-    ATTACKING = 125
-
 
 class PetSpeedField(str, Enum):
     """Original Pet.info.speed field names used by PetAddValue."""
@@ -1605,48 +1593,6 @@ def badge_aptitude_for_item_id(item_id: int) -> int:
     return max(1, (tails + 1) // 2)
 
 
-@dataclass
-class InventoryItem:
-    """One persisted bag or equipment slot."""
-
-    item_id: int
-    slot: int
-    quantity: int = 1
-    unique_id: int = 0
-    can_trade: bool = True
-    aptitude: int = 2
-    max_endure: int = 100
-    endure: int = 100
-    base_attr_type: int = int(EquipmentAttribute.ATTACK)
-    base_attr_value: int = 40
-    born_attr_value: int = 0
-    strength_value: int = 0
-    plus_attributes: list[list[int]] = field(default_factory=list)
-    tale_attr_type: int = -1
-    tale_attr_value: int = 0
-    special_attributes: list[list[int]] = field(default_factory=list)
-    special_level: int = 0
-    special_effect_type: int = 0
-    afterimage_flag: int = 0
-    forge_additive_ratio: int = 0
-    inlays: list[list[int]] = field(default_factory=list)
-    strength_level: int = 0
-    strength_info: list[bool] = field(default_factory=list)
-    crash_time: int = 0
-    carve_id: int = 0
-    carve_type: int = 0
-    carve_value: int = 0
-    stageup120_percent: int = 0
-    reforge_time: int = 0
-    zb_ling_hua: int = 0
-    myth_forge_type: int = 0
-    myth_forge_count: int = 0
-    myth_wuxing: int = 0
-    myth_skill_id: int = 0
-    myth_skill_level: int = 0
-    myth_wuxing_level: int = 0
-    myth_attributes: list[list[int]] = field(default_factory=list)
-
 
 STACK_LIMIT_RAISE_TO = {99: 9999, 999: 9999}
 #   ^ 有意偏离原版：用户 2026-10-21 要求「能堆叠的道具数量如果是 99、999 的都改成 9999」。
@@ -1770,43 +1716,6 @@ def apply_nya208_transform_card_profile(item: InventoryItem) -> bool:
     return before != after
 
 
-@dataclass
-class SkillState:
-    """One learned skill and its persisted original-client levels."""
-
-    skill_id: int
-    level: int = 1
-    master_level: int = 0
-
-
-@dataclass
-class PetState:
-    """Persisted starter-pet state used by the original pet list and map actor."""
-
-    unique_id: int = 90_001
-    item_id: int = int(PetTemplateId.STARTER_DOG)
-    name: str = "忍犬"
-    level: int = 1
-    experience: int = 0
-    position: int = int(PetPosition.ATTACHED)
-    fullness: int = 100
-    aptitude: int = 4
-    savvy: int = 1
-    blessing: int = 0
-    dream: int = 0
-    can_trade: bool = False
-    potential_real_atk: int = 20
-    potential_real_def: int = 15
-    potential_real_dex: int = 10
-    potential_real_str: int = 15
-    potential_total_atk: int = 80
-    potential_total_def: int = 80
-    potential_total_dex: int = 80
-    potential_total_str: int = 80
-    skills: dict[int, SkillState] = field(
-        default_factory=lambda: {101: SkillState(skill_id=101)}
-    )
-    equipment: dict[int, InventoryItem] = field(default_factory=dict)
 
 
 @dataclass
@@ -5788,6 +5697,32 @@ class MultiplayerHub:
             )
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 class FakeFlashSession:
     """One TCP session implementing the local login and gameplay loop."""
 
@@ -6012,7 +5947,7 @@ class FakeFlashSession:
         25: (4, 21, 6, 23, 0, 17, 2, 19, 12, 14, 8, 10, 20, 5, 22, 7, 16, 1, 18, 3, 13, 15, 24, 9, 11),
         26: (4, 21, 6, 23, 0, 17, 2, 19, 12, 14, 8, 25, 10, 20, 5, 22, 7, 16, 1, 18, 3, 13, 15, 24, 9, 11),
     }; MAI_POINT_ORDER_BY_COUNT = {}  # 停用（2026-10-17）：这张表是"Ruffle 动态属性哈希序"实测，而**用户实机原版里开门第一枚＝头维**（＝配置键序 pts[0]）。停用后 `_mai_client_ordered_points` 走它的兜底 `sorted(points)` ＝按键升序 ✓ 与客户端 数据/经脉.json 的 _客户端点序（已同步改成配置键序）一致。同行行尾写法：本文件 126+ 处行号引用，不许增行。
-    SPECIAL_MOUSE_HITS_TO_KILL = 5
+    SPECIAL_MOUSE_HITS_TO_KILL = SPECIAL_MOUSE_HITS_TO_KILL
     CRITICAL_KILL_DELAY_SECONDS = 0.75
     SOCKET_TICK_SECONDS = 0.05
     ARENA_BATTLE_SECONDS = 15 * 60
@@ -8691,14 +8626,7 @@ class FakeFlashSession:
             "logs": [],
         }
 
-    @staticmethod
-    def _flower_experience(count: int, level: int) -> int:
-        """Resolve GameData's flower expbase against the sender's level."""
-        option = FLOWER_GIFT_OPTIONS.get(int(count))
-        if option is None:
-            return 0
-        required = FakeFlashSession._experience_required_for_level(int(level))
-        return max(0, round(required * float(option["exp_rate"])))
+    _flower_experience = staticmethod(flower_experience)
 
     @staticmethod
     def _flower_send_elapsed(value: dict[str, Any]) -> int:
@@ -15389,12 +15317,7 @@ class FakeFlashSession:
             f"{op(ServerOpcode.PET_INFO)}:{pet.item_id}:{self._encode_pet(pet)}"
         )
 
-    @staticmethod
-    def _monster_hp_percent(monster: MonsterState) -> int:
-        """Positive HP must never display as 0%: the client treats 0% as dead and stops attacking."""
-        if monster.max_hp <= 0 or monster.hp <= 0:
-            return 0
-        return max(1, int(math.ceil(monster.hp * 100.0 / monster.max_hp)))
+    _monster_hp_percent = staticmethod(monster_hp_percent)
 
     def _send_monster_hp(self, monster: MonsterState) -> None:
         """Refresh the selected monster's original percentage-based HP display."""
@@ -15870,15 +15793,7 @@ class FakeFlashSession:
             + item.experience
         )
 
-    def _spirit_level_for_experience(self, item_id: int, experience: int) -> int:
-        level = 1
-        for candidate in range(2, 21):
-            threshold = GAME_DATA_CATALOG.spirit_level_threshold(
-                item_id, candidate
-            )
-            if threshold > 0 and experience >= threshold:
-                level = candidate
-        return level
+    _spirit_level_for_experience = staticmethod(spirit_level_for_experience)
 
     def _merge_spirit_slots(self, first_slot: int, second_slot: int) -> bool:
         first = self._spirit_by_slot(first_slot)
@@ -30109,9 +30024,7 @@ class FakeFlashSession:
             self.character.ap_phy,
         )
 
-    def _level_attribute_baseline(self) -> tuple[int, int, int, int]:
-        """Levels grant distributable points and no automatic base attributes."""
-        return (0, 0, 0, 0)
+    _level_attribute_baseline = staticmethod(level_attribute_baseline)
 
     def handle_move(self, read_str: str) -> None:
         """Track client-authoritative movement without echoing a packet that cancels jumping."""
@@ -31983,19 +31896,7 @@ class FakeFlashSession:
                 f"{'@'.join(str(value) for value in buff_types)}"
             )
 
-    @staticmethod
-    def _defence_skill_probability(skill_id: int, skill_level: int) -> float:
-        """Return the original resistance percentage for one learned defence skill."""
-        definition = GAME_DATA_CATALOG.get_skill_definition(skill_id)
-        if definition is None or skill_level <= 0:
-            return 0.0
-        if skill_id == 2_010 and skill_level > 60:
-            return min(100.0, 90.0 + (skill_level - 60) * 0.25)
-        return min(
-            100.0,
-            definition.defence_probability_base
-            + definition.defence_probability_per_level * skill_level,
-        )
+    _defence_skill_probability = staticmethod(defence_skill_probability)
 
     def _player_skill_resistance(self, attack: SkillDefinition) -> float:
         """Resolve the target player's matching resistance from oppositeSkill."""
@@ -34888,31 +34789,7 @@ class FakeFlashSession:
             setattr(pet, real_field, updated_real)
             setattr(pet, total_field, updated_total)
 
-    def _pet_evolution_success_chance(
-        self,
-        pet: PetState,
-        config: dict[str, Any],
-    ) -> int:
-        """Apply the client-described blessing thresholds to the authored base chance."""
-        base = min(
-            100,
-            max(
-                0,
-                self._safe_int(config.get("probability"), 0),
-            ),
-        )
-        blessing_config = (
-            config.get("zhufu") if isinstance(config.get("zhufu"), dict) else {}
-        )
-        guaranteed_at = max(0, self._safe_int(blessing_config.get("reqZhuFu2"), 0))
-        starts_at = max(0, self._safe_int(blessing_config.get("reqZhuFu1"), 0))
-        if guaranteed_at <= 0 or pet.blessing < starts_at:
-            return base
-        if pet.blessing >= guaranteed_at:
-            return 100
-        span = max(1, guaranteed_at - starts_at)
-        bonus = (100 - base) * (pet.blessing - starts_at) / span
-        return min(100, max(base, round(base + bonus)))
+    _pet_evolution_success_chance = staticmethod(pet_evolution_success_chance)
 
     def _fuse_pet_soul(self, pet: PetState, raw_selection: int) -> None:
         """Transform an outstanding pet through PetRongHunTab action 22 and persist it."""
@@ -35962,10 +35839,7 @@ class FakeFlashSession:
             self.hub.broadcast_world(self, comprehensive_payload)
             self.hub.broadcast_world(self, payload)
 
-    @staticmethod
-    def _should_announce_reward_probability(probability_ppm: int) -> bool:
-        """Return whether one independently rolled reward is rare enough to announce."""
-        return 0 < int(probability_ppm) <= RARE_REWARD_ANNOUNCEMENT_MAX_PPM
+    _should_announce_reward_probability = staticmethod(should_announce_reward_probability)
 
     def _rare_reward_announcement(
         self,
@@ -37629,23 +37503,7 @@ class FakeFlashSession:
             return True
         return self._consume_skill_cast(skill_state, definition)
 
-    @staticmethod
-    def _increase_skill_mastery(
-        skill_state: SkillState,
-        definition: SkillDefinition,
-        amount: int = 1,
-    ) -> bool:
-        """Increase mastery without exceeding the next upgrade's authored total."""
-        _, mastery_cap = definition.upgrade_requirements(skill_state.level + 1)
-        normalized = max(0, min(skill_state.master_level, mastery_cap))
-        if mastery_cap <= 0:
-            normalized = max(0, skill_state.master_level)
-        new_value = min(mastery_cap, normalized + max(0, amount))
-        if mastery_cap <= 0:
-            new_value = normalized
-        changed = new_value != skill_state.master_level
-        skill_state.master_level = new_value
-        return changed
+    _increase_skill_mastery = staticmethod(increase_skill_mastery)
 
     def _cast_self_skill_buff(
         self,
@@ -40078,17 +39936,7 @@ class FakeFlashSession:
                 self.store.save()
             self._send_an_qi_state()
 
-    @classmethod
-    def _monster_damage_amount(cls, monster: MonsterState, requested_damage: int) -> int:
-        """Make wealth and essence mice take exactly one fifth of max HP per hit."""
-        if requested_damage <= 0 or monster.hp <= 0:
-            return 0
-        damage = (
-            max(1, monster.max_hp // cls.SPECIAL_MOUSE_HITS_TO_KILL)
-            if cls._is_five_hit_mouse_template(monster.template_id)
-            else max(1, requested_damage)
-        )
-        return min(monster.hp, damage)
+    _monster_damage_amount = staticmethod(monster_damage_amount)
 
     @staticmethod
     def _settle_client_pve_claim(
@@ -40106,20 +39954,14 @@ class FakeFlashSession:
             monster.hp = 0
         return PlayerHitResult(monster, damage, bool(critical))
 
-    @classmethod
-    def _is_five_hit_mouse_template(cls, template_id: int) -> bool:
-        """Match every wealth mouse and the Fate's Choice essence mouse."""
-        return cls._is_wealth_mouse_family(template_id) or template_id == 4_300_000
+    _is_five_hit_mouse_template = staticmethod(is_five_hit_mouse_template)
 
     @staticmethod
     def _is_wealth_mouse_template(template_id: int) -> bool:
         """Match every real wealth-mouse row without including its linked variants."""
         return 4_100_000 <= template_id <= 4_100_012 and template_id % 2 == 0
 
-    @staticmethod
-    def _is_wealth_mouse_family(template_id: int) -> bool:
-        """Match every GameData row that shares the original wealth-mouse body."""
-        return 4_100_000 <= template_id <= 4_100_019
+    _is_wealth_mouse_family = staticmethod(is_wealth_mouse_family)
 
     def _calculate_player_damage(
         self,
@@ -41629,33 +41471,7 @@ class FakeFlashSession:
             return False
         return bool(monster.elite_affixes) or definition.name.startswith("【精英】")
 
-    def _semantic_monster_drop_probability_ppm(
-        self,
-        monster_level: int,
-        boss: bool,
-        item_id: int,
-    ) -> int:
-        """Return the per-roll probability of one semantic drop, independent of value."""
-        if not boss:
-            return 1_000_000
-        pools = GAME_DATA_CATALOG.drop_candidates_by_kind(monster_level, boss)
-        category_rates = {
-            "consumable": 35,
-            "equipment": 55,
-            "skill": 10,
-        }
-        probability_ppm = 0
-        for kind, category_percent in category_rates.items():
-            candidates = tuple(pools.get(kind, ()))
-            if not candidates:
-                continue
-            occurrences = candidates.count(item_id)
-            if occurrences <= 0:
-                continue
-            probability_ppm += round(
-                category_percent * 10_000 * occurrences / len(candidates)
-            )
-        return min(1_000_000, probability_ppm)
+    _semantic_monster_drop_probability_ppm = staticmethod(semantic_monster_drop_probability_ppm)
 
     def _special_monster_drop_rows(self, monster_template_id: int) -> tuple[dict[str, Any], ...]:
         """Read one hot-reloaded fixed-item or dynamic-pool special drop table."""
@@ -42233,12 +42049,7 @@ class FakeFlashSession:
             multiplier = 2.0
         return max(1.0, min(10.0, multiplier))
 
-    @staticmethod
-    def _experience_required_for_level(level: int) -> int:
-        """Return the original Flash current-level experience threshold."""
-        if 0 < level < len(EXP_BY_LEVEL):
-            return EXP_BY_LEVEL[level]
-        return 0
+    _experience_required_for_level = staticmethod(experience_required_for_level)
 
     def _monster_experience_reward(self, amount: int) -> int:
         """Apply GameData's transform-card monster-experience percentage."""
@@ -43214,27 +43025,7 @@ class FakeFlashSession:
             if changed:
                 self.store.save()
 
-    @staticmethod
-    def _supports_standard_equipment_forge(
-        definition: EquipmentDefinition,
-    ) -> bool:
-        """Match the equipment types accepted by the client's normal forge panels."""
-        if isinstance(definition.position, PetEquipmentPosition):
-            return (definition.item_id // 10_000) % 100 != 5
-        return definition.position in {
-            EquipmentPosition.WEAPON,
-            EquipmentPosition.GLOVES,
-            EquipmentPosition.CLOTHES,
-            EquipmentPosition.HEADBAND,
-            EquipmentPosition.BELT,
-            EquipmentPosition.SHOES,
-            EquipmentPosition.HAT,
-            EquipmentPosition.RING,
-            EquipmentPosition.BRACELET,
-            EquipmentPosition.BAG,
-            EquipmentPosition.CLOAK,
-            EquipmentPosition.NECKLACE,
-        } and (definition.item_id // 10_000) % 100 != 21
+    _supports_standard_equipment_forge = staticmethod(supports_standard_equipment_forge)
 
     def _normalize_equipment_forge_eligibility(self) -> None:
         """Remove legacy normal-forge fields from gear with dedicated upgrade systems."""
@@ -43881,16 +43672,7 @@ class FakeFlashSession:
         flat = self._active_item_parameter(flat_name) if flat_name else 0
         return max(1, round(value * (100 + rate) / 100) + flat)
 
-    @staticmethod
-    def _apply_independent_percentage_bonuses(
-        base_value: int,
-        *rates: float,
-        flat_bonus: int = 0,
-    ) -> int:
-        """Apply every percentage to one flat subtotal so bonuses never compound."""
-        base = max(0, base_value)
-        total_rate = sum(rates)
-        return max(1, base + round(base * total_rate / 100.0) + flat_bonus)
+    _apply_independent_percentage_bonuses = staticmethod(apply_independent_percentage_bonuses)
 
     def _crime_attribute_bonus(self, attribute_name: str) -> int:
         """Read one flat attack/defence modifier from the active crime tier."""
@@ -44592,59 +44374,17 @@ class FakeFlashSession:
                 )
         return total
 
-    def _pet_passive_attribute_rate(self, pet: PetState, attribute_name: str) -> int:
-        """Return the original per-level percentage from passive pet skills 201-208."""
-        total = 0
-        pet_skills = GAME_DATA_CATALOG._get_skill_section("PetSkill")
-        for skill in pet.skills.values():
-            raw_skill = pet_skills.get(str(skill.skill_id))
-            skill_info = raw_skill.get("info") if isinstance(raw_skill, dict) else None
-            type_attribute = (
-                skill_info.get("type_attr") if isinstance(skill_info, dict) else None
-            )
-            if not isinstance(type_attribute, dict):
-                continue
-            if str(type_attribute.get("type") or "").lower() != attribute_name.lower():
-                continue
-            total += self._safe_int(type_attribute.get("valueLevel"), 0) * max(
-                0, skill.level
-            )
-        return total
+    _pet_passive_attribute_rate = staticmethod(pet_passive_attribute_rate)
 
-    @staticmethod
-    def _pet_attack_bonus(potential: int, level: int) -> int:
-        """Calculate the original PetAddValue attack/evasion curve."""
-        if potential > 1400:
-            potential = potential * 0.82 + 213
-        return max(0, int((2 * potential / 300 + 0.003) * level + 0.0000388 * potential**2 + 0.018 * potential - 0.231))
+    _pet_attack_bonus = staticmethod(pet_attack_bonus)
 
-    @staticmethod
-    def _pet_defence_bonus(potential: int, level: int) -> int:
-        """Calculate the original PetAddValue defence curve."""
-        if potential > 1400:
-            potential = potential * 0.772 + 346
-        return max(0, int((0.006 * potential - 0.005) * level + 0.000032 * potential**2 + 0.008 * potential + 0.905))
+    _pet_defence_bonus = staticmethod(pet_defence_bonus)
 
-    @staticmethod
-    def _pet_critical_bonus(potential: int, level: int) -> int:
-        """Calculate the original PetAddValue critical curve."""
-        if potential > 1000:
-            potential = potential * 0.5 + 500
-        return max(0, int((0.0005 * potential - 0.004) * level + 0.0000121 * potential**2 - 0.007 * potential + 5.634))
+    _pet_critical_bonus = staticmethod(pet_critical_bonus)
 
-    @staticmethod
-    def _pet_hp_bonus(potential: int, level: int) -> int:
-        """Calculate the original PetAddValue maximum-HP curve."""
-        if potential > 1400:
-            potential = potential * 0.715 + 417
-        return max(0, int((0.02 * potential - 0.002) * level + 0.00012 * potential**2 + 0.057 * potential - 2.803))
+    _pet_hp_bonus = staticmethod(pet_hp_bonus)
 
-    @staticmethod
-    def _pet_mp_bonus(potential: int, level: int) -> int:
-        """Calculate the original PetAddValue maximum-MP curve."""
-        if potential > 1400:
-            potential = potential * 0.649 + 508
-        return max(0, int((0.004 * potential - 0.003) * level + 0.0000384 * potential**2 + 0.0191 * potential - 1.232))
+    _pet_mp_bonus = staticmethod(pet_mp_bonus)
 
     def _derived_combat_stats(self) -> dict[StatType, int]:
         """Build every secondary stat consumed by character and skill calculations."""
@@ -45419,19 +45159,7 @@ class FakeFlashSession:
                 return reward
         return rewards[-1]
 
-    @staticmethod
-    def _gift_reward_probability_ppm(
-        reward: dict[str, int],
-        rewards: list[dict[str, int]],
-    ) -> int:
-        """Return one random-package row's actual weight share on a ppm scale."""
-        if not rewards:
-            return 0
-        total_weight = sum(max(0, int(row.get("weight", 0))) for row in rewards)
-        if total_weight <= 0:
-            return round(1_000_000 / len(rewards))
-        weight = max(0, int(reward.get("weight", 0)))
-        return min(1_000_000, round(weight * 1_000_000 / total_weight))
+    _gift_reward_probability_ppm = staticmethod(gift_reward_probability_ppm)
 
     def _use_authored_gift_item(
         self,
@@ -46579,15 +46307,7 @@ class FakeFlashSession:
         else:
             self._send_character_notice(f"成功学会忍术【{skill_name}】。")
 
-    @staticmethod
-    def _is_high_level_skill(definition: SkillDefinition) -> bool:
-        """Match advanced skills whose acquisition is worthy of a world notice."""
-        return (
-            definition.required_level >= 50
-            or definition.required_mai > 0
-            or definition.required_xielunyan > 0
-            or definition.required_family_contribution > 0
-        )
+    _is_high_level_skill = staticmethod(is_high_level_skill)
 
     def _skill_requirement_error(self, definition: SkillDefinition) -> str:
         """Return the first unmet original skill-open requirement."""
@@ -53787,13 +53507,7 @@ class FakeFlashSession:
             return payload
         return read_str
 
-    @staticmethod
-    def _safe_int(value: Any, default: int) -> int:
-        """Convert integer-like protocol numbers without disconnecting on bad UI input."""
-        try:
-            return int(float(value))
-        except (TypeError, ValueError):
-            return default
+    _safe_int = staticmethod(safe_int)
 
     def send_json(self, payload: dict[str, Any]) -> None:
         """Send a JSON-shaped server packet through the Flash XOR and AMF3 wrapper."""
