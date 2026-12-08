@@ -6,6 +6,7 @@ import copy
 import json
 import math
 import threading
+import time
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -292,33 +293,64 @@ def deep_merge(source: Any, patch: Any) -> Any:
     return copy.deepcopy(patch)
 
 
+RELOAD_CHECK_SECONDS = 0.25      # the file is looked at (stat) at most this often: every monster and skill lookup reads the overrides, and a stat call per lookup was most of the world lock's time
+
+
 class RuntimeConfig:
-    """Read atomically-written editor overlays with mtime caching and safe fallbacks."""
+    """The editor's overlay file as an immutable snapshot, with safe fallbacks.
+
+    Reading (override, entity, text, formula ...) only takes the current snapshot: no disk, no lock, no clock. The snapshot is replaced as a whole when the file
+    changed, by `reload()` (explicit) or by the one watcher thread of `watch()`, which the server starts; so no read of a skill or monster waits for the file.
+    An instance nobody watches (a test's, or a second catalog's) checks the file itself on access, at most every RELOAD_CHECK_SECONDS.
+    """
 
     def __init__(self, path: Path) -> None:
         self.path = Path(path)
-        self._lock = threading.RLock()
+        self._reload_lock = threading.Lock()
         self._stamp: tuple[int, int] | None = None
         self._payload: dict[str, Any] = {"overrides": {}}
+        self._checked_at = float("-inf")
+        self._watcher: threading.Thread | None = None
+        self.reload()
 
-    def _load(self) -> dict[str, Any]:
-        try:
-            stat = self.path.stat()
-            stamp = (stat.st_mtime_ns, stat.st_size)
-        except OSError:
-            return {"overrides": {}}
-        with self._lock:
+    def watch(self, interval_seconds: float) -> None:
+        """Look at the file every `interval_seconds` on a thread of its own, so that reads never do (editor mode; leave it off in the finished game)."""
+        if self._watcher is not None or interval_seconds <= 0:
+            return
+        self._watcher = threading.Thread(target=self._watch, args=(interval_seconds,), name="editor-config-watch", daemon=True)
+        self._watcher.start()
+
+    def _watch(self, interval_seconds: float) -> None:
+        while True:
+            time.sleep(interval_seconds)
+            self.reload()
+
+    def reload(self) -> bool:
+        """Read the file again when it changed and replace the snapshot in one step; a file that cannot be read keeps the old snapshot. True when it changed."""
+        with self._reload_lock:
+            self._checked_at = time.monotonic()
+            try:
+                stat = self.path.stat()
+                stamp = (stat.st_mtime_ns, stat.st_size)
+            except OSError:
+                changed = self._stamp is not None
+                self._stamp, self._payload = None, {"overrides": {}}
+                return changed
             if stamp == self._stamp:
-                return self._payload
+                return False
             try:
                 payload = json.loads(self.path.read_text(encoding="utf-8"))
             except (OSError, UnicodeError, json.JSONDecodeError):
-                return self._payload
+                return False
             if not isinstance(payload, dict) or not isinstance(payload.get("overrides", {}), dict):
-                return self._payload
-            self._payload = payload
-            self._stamp = stamp
-            return self._payload
+                return False
+            self._payload, self._stamp = payload, stamp
+            return True
+
+    def _load(self) -> dict[str, Any]:
+        if self._watcher is None and time.monotonic() - self._checked_at >= RELOAD_CHECK_SECONDS:
+            self.reload()
+        return self._payload
 
     def revision(self) -> int:
         return _as_int(self._load().get("revision"), 0)
