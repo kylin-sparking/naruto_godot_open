@@ -1,0 +1,70 @@
+name: PR Check
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+concurrency:
+  group: pr-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.7.1-stable
+
+jobs:
+  # 公开仓最小门：源码健全性 + 木叶村NPC回归 + 改动检查（素材/大文件/本机路径/控制字符）
+  public-gate:
+    name: Public Gate (Godot headless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 改动检查要 origin/master...HEAD
+
+      - name: Cache Godot
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Install Godot
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot
+          base=https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}
+          zip=Godot_v${GODOT_VERSION}_linux.x86_64.zip
+          curl -fsSL -o /tmp/$zip $base/$zip
+          curl -fsSL -o /tmp/SHA512-SUMS.txt $base/SHA512-SUMS.txt
+          (cd /tmp && grep " $zip\$" SHA512-SUMS.txt | sha512sum -c -)
+          unzip -q /tmp/$zip -d ~/godot
+
+      - name: Put godot on PATH
+        run: |
+          bin=$(ls ~/godot/Godot_v*linux.x86_64)
+          chmod +x "$bin"
+          ln -sf "$bin" ~/godot/godot
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+
+      - name: Import project (build class cache)
+        run: godot --headless --path . --import || true
+
+      - name: Run public gate
+        run: bash 测试/公开仓最小门.sh
+
+  # 开发工具 / 测试 / 服务端 里的 Python 脚本：只拦语法级错误
+  python-lint:
+    name: Python Lint (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install ruff==0.8.6
+      - name: Syntax-level check
+        run: ruff check --select E9,F63,F7 开发工具 测试 服务端

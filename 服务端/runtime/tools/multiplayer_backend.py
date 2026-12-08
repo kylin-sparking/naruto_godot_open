@@ -16,6 +16,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from save_persistence import replace_with_retries
+
+ARENA_BOT_USERNAME_PREFIX = "arena"
+ARENA_BOT_NAME_PREFIX = "木叶精英"
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 MULTIPLAYER_ROOT = Path(
@@ -295,7 +300,7 @@ class AccountService:
                 json.dumps(self.data, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
-            temporary.replace(self.path)
+            replace_with_retries(temporary, self.path)
         finally:
             temporary.unlink(missing_ok=True)
 
@@ -445,6 +450,18 @@ class AccountService:
                     if int(character.get("id", 0)) == int(character_id):
                         return account, character
         return None
+
+    def ranking_characters(self) -> list[tuple[int, dict[str, Any]]]:
+        """Characters that may appear on a leaderboard: the 木叶精英 arena bots never do."""
+        with self.lock:
+            bot_character_ids = {
+                int(character.get("id", 0))
+                for account in self.data["accounts"].values()
+                if str(account.get("username", "")).startswith(ARENA_BOT_USERNAME_PREFIX)
+                for character in account.get("characters", [])
+                if str(character.get("name", "")).startswith(ARENA_BOT_NAME_PREFIX)
+            }
+        return [row for row in self.characters() if int(row[1]["id"]) not in bot_character_ids]
 
     def characters(self) -> list[tuple[int, dict[str, Any]]]:
         """Return stable account/character snapshots for server-owned rankings."""
